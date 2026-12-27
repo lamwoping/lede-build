@@ -155,6 +155,9 @@ jobs:
         run: |
           set -e
           fail=0
+          echo "--- .config 里的 target 相关行（便于排查符号名）---"
+          grep -E '^CONFIG_TARGET.*(DEVICE|MULTI_PROFILE|PER_DEVICE_ROOTFS)=' .config | head -40 || true
+          echo "--- 校验开始 ---"
           for sym in $(grep -oE '^CONFIG_TARGET_[A-Za-z0-9_]+_DEVICE_[^=]+' \
                         "$GITHUB_WORKSPACE/${{ matrix.cfg }}"); do
             if ! grep -qE "^${sym}=y$" .config; then
