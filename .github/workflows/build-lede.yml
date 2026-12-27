@@ -196,6 +196,20 @@ jobs:
           fi
           exit $fail
 
+      - name: 写入运行摘要
+        if: always()
+        working-directory: src
+        run: |
+          {
+            echo "### ${{ matrix.key }} 的 .config 摘要"
+            echo ""
+            echo '```'
+            grep -E '^CONFIG_TARGET' .config | head -40 || true
+            echo '```'
+            echo ""
+            echo "产物目录：bin/targets/${{ matrix.out }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 下载依赖源码
         if: ${{ !inputs.check_only }}
         working-directory: src
