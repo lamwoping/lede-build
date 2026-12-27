@@ -112,9 +112,13 @@ jobs:
       - name: 更新并安装 feeds
         working-directory: src
         run: |
+          # feeds.conf.default 不接受注释行，只取 src- 开头的真实 feed 行
           if [ -s "$GITHUB_WORKSPACE/feeds.extra.conf" ]; then
-            echo "--- 追加 feeds.extra.conf ---"
-            cat "$GITHUB_WORKSPACE/feeds.extra.conf" >> feeds.conf.default
+            extra=$(grep -E '^[[:space:]]*src-[[:space:]]' "$GITHUB_WORKSPACE/feeds.extra.conf" || true)
+            if [ -n "$extra" ]; then
+              echo "--- 追加额外 feed ---"
+              echo "$extra" | tee -a feeds.conf.default
+            fi
           fi
           ./scripts/feeds update -a
           ./scripts/feeds install -a
