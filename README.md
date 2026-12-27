@@ -3,16 +3,19 @@
 不含任何源码。每次运行 Actions 时现拉 [`coolsnowwolf/lede`](https://github.com/coolsnowwolf/lede)，
 套用本仓库的配置编译，产物发到 Release。上游怎么改都不用你 merge、不用解决冲突。
 
-## 现在的机型
+## 四个工作流，各管一类机型
 
-| 矩阵名 | 源码位置 | 设备 | 配置文件 |
+| 工作流 | 源码位置 | 设备 | 配置文件 |
 |---|---|---|---|
-| `zte-zx279133` | `target/linux/zte` → 子目标 `zx279133` | ZTE ZXHN F7005MV3、ZTE ZXHN G7615AV5、STAR SG350H | `configs/zte-zx279133.config` |
-| `an7581` | `target/linux/airoha` → 子目标 `an7581` | Nokia XG-040G-MD (UBI)、烽火 HG5382A、烽火 HG5585F-CT、烽火 HG5585F-CU | `configs/airoha-an7581.config` |
-| `ipq60xx` | `target/linux/qualcommax` → 子目标 `ipq60xx` | 京东云 RE-SS-01 | `configs/qualcommax-ipq60xx.config` |
-| `x86-64` | `target/linux/x86` → 子目标 `64` | Generic（全驱） | `configs/x86-64.config` |
+| `build-zte.yml` | `target/linux/zte` → 子目标 `zx279133` | ZTE ZXHN F7005MV3、ZTE ZXHN G7615AV5、STAR SG350H | `configs/zte-zx279133-*.config` |
+| `build-airoha.yml` | `target/linux/airoha` → 子目标 `an7581` | Nokia XG-040G-MD (UBI)、烽火 HG5382A、烽火 HG5585F-CT、烽火 HG5585F-CU | `configs/airoha-an7581-*.config` |
+| `build-qualcommax.yml` | `target/linux/qualcommax` → 子目标 `ipq60xx` | 京东云 RE-SS-01 | `configs/qualcommax-ipq60xx.config` |
+| `build-x86.yml` | `target/linux/x86` → 子目标 `64` | Generic（全驱） | `configs/x86-64.config` |
 
-每个矩阵任务只编自己那一个子目标，四个任务并行跑，互不干扰；没勾的机型完全不参与编译，
+**一台设备一份 config、一个 job**。不能把同一子目标的多台设备写进同一个 `.config`——`make defconfig`
+只会保留最后一台，前面的会被折叠掉。所以设备数与 `configs/` 里的文件数是一一对应的。
+
+每个工作流只编自己那一个子目标，互不干扰；没勾的机型完全不参与编译，
 所以"机型精简"不需要删任何源码目录。
 
 ## 日常三种操作
@@ -29,24 +32,22 @@ luci-app-filetransfer
 -luci-app-watchcat
 ```
 
-被设备 `DEVICE_PACKAGES` 强行选中的包删不掉，只会给一条 `::warning::`，这时要改 `configs/*.config` 里
-对应设备那一行（或用 `=n` 覆盖具体符号）。
+被设备 `DEVICE_PACKAGES` 强行选中的包删不掉，只会给一条 `::warning::`，这时要改 `configs/*.config`
+里对应设备那一行（或用 `=n` 覆盖具体符号）。
 
-**3. 换设备 / 加减设备** —— 改 `configs/` 里对应的 `.config`：
+**3. 换设备 / 加减设备** —— 两种做法：
 
-```
-CONFIG_TARGET_airoha_an7581_DEVICE_fiberhome_hg5382a=y      # 要
-CONFIG_TARGET_airoha_an7581_DEVICE_fiberhome_hg5585f-cu=n   # 不要
-```
+- 只换同一子目标里的设备型号：复制一份 `configs/` 里的 `.config`，改其中 `..._DEVICE_<设备名>=y` 那一行，
+  再在对应工作流的 `matrix.include` 里加一条（`key` 随便起，`cfg` 指向新文件）。
+- 减设备：把工作流 `matrix.include` 里那条删掉即可（对应 config 留着不影响别的设备）。
 
-设备名就是 `target/linux/<平台>/image/<子目标>.mk` 里 `define Device/` 后面那串。
-同一子目标的多台设备写在同一个 `.config` 里，一次编译出多个固件，不用开多个 job。
+设备名就是 `target/linux/<平台>/image/<子目标>.mk` 里 `define Device/` 后面那串，
+前面加 `CONFIG_TARGET_<平台>_<子目标>_DEVICE_` 就是符号名。
 
 ## 分机型覆盖（可选）
 
-只想给某一台设备加插件时，在 `configs/` 旁建 `plugins-<矩阵名>.conf`（如 `plugins-x86-64.conf`），
+只想给某一台设备加插件时，在仓库根建 `plugins-<matrix.key>.conf`（如 `plugins-x86-64.conf`），
 内容格式与 `plugins.conf` 相同。工作流会先应用 `plugins.conf`，再应用该文件。
-需要时告诉我加上这一步即可。
 
 ## 保持跟上游同步
 
@@ -56,12 +57,12 @@ CONFIG_TARGET_airoha_an7581_DEVICE_fiberhome_hg5585f-cu=n   # 不要
 
 ## 怎么跑
 
-1. `Actions` → `Build lede Firmware` → `Run workflow`
-2. 勾机型（默认三个全勾）、需要时勾 `check_only`
+1. `Actions` → 左侧选一个工作流（如 `Build zte ZX279133`）→ `Run workflow`
+2. 需要时勾 `check_only`（只校验不编译）
 3. 跑完在 `Releases` 里下固件，或从当次运行的 Artifacts 下（保留 14 天）
 
-`check_only` 只做「拉源码 → 装 feeds → 写配置 → make defconfig → 校验每个包名是否真的进了配置」，
-3~5 分钟，用来在正式编译前抓包名拼错、feed 没装、依赖被关掉这三类问题。
+`check_only` 只做「拉源码 → 装 feeds → 写配置 → make defconfig → 校验每个包名与设备符号是否真的进了配置」，
+2~3 分钟，用来在正式编译前抓包名拼错、feed 没装、设备符号不存在这三类问题。
 
 ## 其他文件
 
