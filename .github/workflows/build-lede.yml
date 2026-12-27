@@ -207,6 +207,13 @@ jobs:
             grep -E '^CONFIG_TARGET' .config | head -40 || true
             echo '```'
             echo ""
+            echo "### kconfig 里真实存在的设备符号（节选）"
+            echo ""
+            echo '```'
+            grep -E '^config TARGET_.*DEVICE_(zte_f7005mv3|zte_g7615av5|star_sg350h|nokia_xg-040g-md-ubi|fiberhome_hg5382a|fiberhome_hg5585f|jdcloud_re-ss-01|generic)' \
+              tmp/.config-target.in 2>/dev/null | head -30 || echo "未取到"
+            echo '```'
+            echo ""
             echo "产物目录：bin/targets/${{ matrix.out }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
