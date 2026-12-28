@@ -3,6 +3,8 @@
 不含任何源码。每次运行 Actions 时现拉 [`coolsnowwolf/lede`](https://github.com/coolsnowwolf/lede)，
 套用本仓库的配置编译，产物发到 Release。上游怎么改都不用你 merge、不用解决冲突。
 
+> 完整操作手册（运行参数、机型/插件清单写法、加第三方插件、报错对照表）见 **[BUILD.md](BUILD.md)**。
+
 ## 一个工作流，四类机型，勾哪类编哪类
 
 只有一个工作流 `build-firmware.yml`。点 Run workflow 时有四个分类勾选框，
