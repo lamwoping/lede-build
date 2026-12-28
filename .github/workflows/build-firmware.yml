@@ -1,0 +1,281 @@
+name: Build lede 固件
+
+# 一个工作流管四类机型：勾哪个分类就编哪类，每台设备一个 job。
+# 机型清单在 devices.conf（加/减设备只改那个文件），插件在 plugins.conf（共用）
+# 与 plugins-<任务名>.conf（单机型覆盖），第三方单包仓在 packages.extra.conf。
+on:
+  workflow_dispatch:
+    inputs:
+      group_zte:
+        description: "ZX279133 光猫（F7005MV3 / G7615AV5 / SG350H）"
+        type: boolean
+        default: true
+      group_airoha:
+        description: "Airoha AN7581（Nokia XG-040G-MD / HG5382A / HG5585F-CT / HG5585F-CU）"
+        type: boolean
+        default: true
+      group_qualcommax:
+        description: "Qualcommax IPQ60XX（京东云 RE-SS-01）"
+        type: boolean
+        default: true
+      group_x86:
+        description: "X86-64（Generic）"
+        type: boolean
+        default: true
+      upstream_ref:
+        description: "上游分支或标签，留空用 master"
+        type: string
+        default: ""
+      check_only:
+        description: "只校验配置（不编译、不出包）"
+        type: boolean
+        default: false
+      create_release:
+        description: "编译成功后发布 Release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REPO: coolsnowwolf/lede
+
+jobs:
+  prepare:
+    name: 生成编译矩阵
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+      count: ${{ steps.gen.outputs.count }}
+    steps:
+      - name: 取出本仓库配置
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - id: gen
+        name: 按勾选的分类生成矩阵
+        run: |
+          set -e
+          enabled=""
+          [ "${{ inputs.group_zte }}" = "true" ] && enabled="$enabled zte"
+          [ "${{ inputs.group_airoha }}" = "true" ] && enabled="$enabled airoha"
+          [ "${{ inputs.group_qualcommax }}" = "true" ] && enabled="$enabled qualcommax"
+          [ "${{ inputs.group_x86 }}" = "true" ] && enabled="$enabled x86"
+          echo "启用的分类:${enabled:-（空）}"
+
+          rows=$(grep -vE '^[[:space:]]*(#|$)' devices.conf \
+                 | awk -v en=" $enabled " '{ if (index(en, " " $1 " ")) print $0 }')
+
+          if [ -z "$rows" ]; then
+            echo "::error::没有勾选任何机型分类"
+            exit 1
+          fi
+
+          {
+            printf '['
+            first=1
+            echo "$rows" | while read -r grp key board sub dev out; do
+              [ -z "$key" ] && continue
+              if [ $first -eq 0 ]; then printf ','; fi
+              first=0
+              printf '{"key":"%s","group":"%s","board":"%s","subtarget":"%s","device":"%s","outdir":"%s"}' \
+                "$key" "$grp" "$board" "$sub" "$dev" "$out"
+            done
+            printf ']'
+          } > matrix.json
+
+          echo "矩阵:"; jq . matrix.json
+          echo "matrix=$(jq -c . matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq 'length' matrix.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.key }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: 取出本仓库的配置
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 克隆上游源码（部分克隆）
+        run: |
+          REF="${{ inputs.upstream_ref }}"
+          [ -z "$REF" ] && REF="master"
+          git clone --filter=blob:none --depth=1 --branch "$REF" \
+            "https://github.com/${UPSTREAM_REPO}.git" src
+          git -C src log -1 --format='上游最新提交: %h %s'
+
+      - name: 安装主机依赖
+        run: |
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-pip \
+            python3-setuptools rsync unzip zlib1g-dev file wget curl jq \
+            ccache libelf-dev subversion device-tree-compiler swig \
+            libpython3-dev qemu-utils aria2 upx-ucl time
+
+      - name: 更新并安装 feeds
+        working-directory: src
+        run: |
+          if [ -s "$GITHUB_WORKSPACE/feeds.extra.conf" ]; then
+            extra=$(grep -E '^[[:space:]]*src-[[:space:]]' "$GITHUB_WORKSPACE/feeds.extra.conf" || true)
+            [ -n "$extra" ] && echo "$extra" | tee -a feeds.conf.default
+          fi
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 放入外部插件（可选）
+        working-directory: src
+        run: |
+          set -e
+          F="$GITHUB_WORKSPACE/packages.extra.conf"
+          [ -s "$F" ] || { echo "没有 packages.extra.conf，跳过"; exit 0; }
+          cloned=""
+          while read -r name url sub _; do
+            case "$name" in ''|'#'*) continue ;; esac
+            dest="extra/$name"
+            if ! echo " $cloned " | grep -q " $url "; then
+              mkdir -p extra
+              git clone --depth 1 "$url" "$dest"
+              cloned="$cloned $url"
+            fi
+            src="$dest"
+            [ -n "$sub" ] && src="$dest/$sub"
+            [ -f "$src/Makefile" ] || { echo "::error::$name 目录下没有 Makefile"; exit 1; }
+            rm -rf "package/$name"; cp -a "$src" "package/$name"; rm -rf "package/$name/.git"
+            pkg=$(sed -n 's/^[[:space:]]*PKG_NAME[[:space:]]*[?:]*=[[:space:]]*//p' "package/$name/Makefile" | head -n1 | tr -d '[:space:]')
+            echo "[i] $name -> package/$name (PKG_NAME=${pkg:-未声明})"
+          done < "$F"
+
+      - name: 写入机型配置 + 插件清单
+        working-directory: src
+        run: |
+          set -e
+          apply_conf() {
+            [ -s "$1" ] || return 0
+            while IFS= read -r raw; do
+              line="${raw%%#*}"
+              line="$(printf '%s' "$line" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+              [ -z "$line" ] && continue
+              case "$line" in
+                -*) echo "CONFIG_PACKAGE_${line#-}=n" >> .config ;;
+                *)  echo "CONFIG_PACKAGE_${line}=y"  >> .config ;;
+              esac
+            done < "$1"
+          }
+          {
+            echo "CONFIG_TARGET_${{ matrix.board }}=y"
+            echo "CONFIG_TARGET_${{ matrix.board }}_${{ matrix.subtarget }}=y"
+            echo "CONFIG_TARGET_${{ matrix.board }}_${{ matrix.subtarget }}_DEVICE_${{ matrix.device }}=y"
+            echo "CONFIG_LUCI_LANG_zh_Hans=y"
+          } > .config
+          apply_conf "$GITHUB_WORKSPACE/plugins.conf"
+          apply_conf "$GITHUB_WORKSPACE/plugins-${{ matrix.key }}.conf"
+          if [ -d "$GITHUB_WORKSPACE/files" ]; then
+            mkdir -p files
+            cp -r "$GITHUB_WORKSPACE/files/." files/
+          fi
+          make defconfig
+          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)=' .config || true
+
+      - name: 校验设备与插件
+        working-directory: src
+        run: |
+          set -e
+          fail=0
+          sym="CONFIG_TARGET_${{ matrix.board }}_${{ matrix.subtarget }}_DEVICE_${{ matrix.device }}"
+          if grep -qE "^${sym}=y$" .config; then
+            echo "设备 ${sym} 生效"
+          else
+            echo "::error::设备 ${sym} 没有进入配置（名字拼错，或该子目标不支持这台设备）"
+            fail=1
+          fi
+          check_conf() {
+            [ -s "$1" ] || return 0
+            while IFS= read -r raw; do
+              line="${raw%%#*}"
+              line="$(printf '%s' "$line" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+              [ -z "$line" ] && continue
+              case "$line" in
+                -*) s="CONFIG_PACKAGE_${line#-}"
+                    if grep -qE "^${s}=y$" .config; then
+                      echo "::warning::插件 '${line#-}' 想关掉但仍是 =y，可能被别的包强行 select"
+                    fi ;;
+                *)  s="CONFIG_PACKAGE_${line}"
+                    if ! grep -qE "^${s}=y$" .config; then
+                      if grep -qE "^${s}=" .config; then
+                        echo "::error::插件 '${line}' 存在但被关掉了：依赖没满足"
+                      else
+                        echo "::error::插件 '${line}' 在配置里不存在：名字拼错、所在 feed 没装，或外部插件 PKG_NAME 与包名不一致"
+                      fi
+                      fail=1
+                    fi ;;
+              esac
+            done < "$1"
+          }
+          check_conf "$GITHUB_WORKSPACE/plugins.conf"
+          check_conf "$GITHUB_WORKSPACE/plugins-${{ matrix.key }}.conf"
+          [ $fail -eq 0 ] && echo "校验通过"
+          exit $fail
+
+      - name: 下载依赖源码
+        if: ${{ !inputs.check_only }}
+        working-directory: src
+        run: make download -j$(nproc) || make download -j1 V=s
+
+      - name: 编译
+        if: ${{ !inputs.check_only }}
+        working-directory: src
+        run: make -j$(nproc) || make -j1 V=s
+
+      - name: 收集产物
+        if: ${{ !inputs.check_only }}
+        run: |
+          mkdir -p out
+          find "src/bin/targets/${{ matrix.outdir }}" -maxdepth 1 -type f -exec cp {} out/ \;
+          ls -lh out
+
+      - name: 上传 artifact（保留 14 天）
+        if: ${{ !inputs.check_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.key }}-${{ github.run_number }}
+          path: out/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: 发布到 Release
+        if: ${{ !inputs.check_only && inputs.create_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="lede-${{ matrix.key }}-$(date +%Y%m%d)-${{ github.run_number }}"
+          gh release create "$TAG" out/* \
+            --title "${{ matrix.key }} $(date +%F)" \
+            --notes "上游 ${UPSTREAM_REPO}；机型 ${{ matrix.key }}（${{ matrix.board }}/${{ matrix.subtarget }}）；GitHub Actions 自动编译。"
+
+  cleanup:
+    name: 清理旧 Release
+    needs: build
+    if: ${{ !inputs.check_only && inputs.create_release }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release list --limit 100 --json tagName -q '.[].tagName' \
+            | grep '^lede-' | sort -r | awk 'NR>12' \
+            | xargs -r -n1 gh release delete -y --cleanup-tag || true
