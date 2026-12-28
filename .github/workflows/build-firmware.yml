@@ -215,10 +215,16 @@ jobs:
                     if ! grep -qE "^${s}=y$" .config; then
                       if grep -qE "^${s}=" .config; then
                         echo "::error::插件 '${line}' 存在但被关掉了：依赖没满足"
+                        fail=1
                       else
-                        echo "::error::插件 '${line}' 在配置里不存在：名字拼错、所在 feed 没装，或外部插件 PKG_NAME 与包名不一致"
+                        case "$line" in
+                          kmod-*)
+                            echo "::warning::内核模块 '${line}' 在这台机型的内核配置里不存在（上游同样会静默跳过），固件里不会有它" ;;
+                          *)
+                            echo "::error::插件 '${line}' 在配置里不存在：名字拼错、所在 feed 没装，或外部插件 PKG_NAME 与包名不一致"
+                            fail=1 ;;
+                        esac
                       fi
-                      fail=1
                     fi ;;
               esac
             done < "$1"
