@@ -1,8 +1,11 @@
 name: Build lede 固件
 
 # 一个工作流管四类机型：勾哪个分类就编哪类，每台设备一个 job。
-# 机型清单在 devices.conf（加/减设备只改那个文件），插件在 plugins.conf（共用）
-# 与 plugins-<任务名>.conf（单机型覆盖），第三方单包仓在 packages.extra.conf。
+# 机型清单在 devices.conf（加/减设备只改那个文件），插件分三层：
+#   共用 plugins.conf → 分类 plugins-group-<分类>.conf（zte/airoha/qualcommax/x86）
+#   → 单机 plugins-<任务名>.conf；第三方单包仓在 packages.extra.conf。
+# 上游每台实际包集（DEFAULT_PACKAGES.<DEVICE_TYPE> + DEVICE_PACKAGES）会由
+# 「上游包集对照」步骤打印，并和 baseline/upstream-<任务名>.txt 做差异告警。
 on:
   workflow_dispatch:
     inputs:
@@ -180,6 +183,7 @@ jobs:
             echo "CONFIG_LUCI_LANG_zh_Hans=y"
           } > .config
           apply_conf "$GITHUB_WORKSPACE/plugins.conf"
+          apply_conf "$GITHUB_WORKSPACE/plugins-group-${{ matrix.group }}.conf"
           apply_conf "$GITHUB_WORKSPACE/plugins-${{ matrix.key }}.conf"
           if [ -d "$GITHUB_WORKSPACE/files" ]; then
             mkdir -p files
@@ -230,9 +234,47 @@ jobs:
             done < "$1"
           }
           check_conf "$GITHUB_WORKSPACE/plugins.conf"
+          check_conf "$GITHUB_WORKSPACE/plugins-group-${{ matrix.group }}.conf"
           check_conf "$GITHUB_WORKSPACE/plugins-${{ matrix.key }}.conf"
           [ $fail -eq 0 ] && echo "校验通过"
           exit $fail
+
+      - name: 上游包集对照（只读）
+        working-directory: src
+        run: |
+          set -e
+          export LC_ALL=C
+          TI=tmp/.targetinfo
+          if [ ! -f "$TI" ]; then
+            echo "::warning::没有 tmp/.targetinfo，跳过上游包集对照"
+            exit 0
+          fi
+          awk -v tgt="${{ matrix.board }}/${{ matrix.subtarget }}" -v dev="DEVICE_${{ matrix.device }}" '
+            /^Target: / { cur = substr($0, 9); next }
+            cur == tgt && /^Default-Packages:/ { d = $0; sub(/^Default-Packages:[[:space:]]*/, "", d) }
+            cur == tgt && /^Target-Profile: / { ind = ($0 == "Target-Profile: " dev) }
+            cur == tgt && ind && /^Target-Profile-Packages:/ { p = $0; sub(/^Target-Profile-Packages:[[:space:]]*/, "", p); ind = 0 }
+            END { printf "%s\n%s\n", d, p }
+          ' "$TI" | tr ' ' '\n' | sed '/^$/d' | sort -u > /tmp/up.txt
+          echo "上游该机型包集（平台默认 + 设备专属）共 $(wc -l < /tmp/up.txt) 个"
+          B="$GITHUB_WORKSPACE/baseline/upstream-${{ matrix.key }}.txt"
+          if [ -f "$B" ]; then
+            grep -vE '^[[:space:]]*(#|$)' "$B" | tr -d '\r' | sed 's/[[:space:]]*$//' | sort -u > /tmp/base.txt
+            added=$(comm -13 /tmp/base.txt /tmp/up.txt | tr '\n' ' ')
+            removed=$(comm -23 /tmp/base.txt /tmp/up.txt | tr '\n' ' ')
+            if [ -n "$added" ]; then
+              echo "::warning::上游新增（基线里没有）: $added"
+            fi
+            if [ -n "$removed" ]; then
+              echo "::warning::上游已移除（基线里仍有）: $removed"
+            fi
+            if [ -z "$added$removed" ]; then
+              echo "与基线一致"
+            fi
+          else
+            echo "::warning::没有基线 baseline/upstream-${{ matrix.key }}.txt；本次上游包集如下，可原样存为该文件建立基线："
+            sed 's/^/  /' /tmp/up.txt
+          fi
 
       - name: 下载依赖源码
         if: ${{ !inputs.check_only }}
