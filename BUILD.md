@@ -6,6 +6,7 @@
 
 - 管机型：`devices.conf`
 - 管共用插件：`plugins.conf`
+- 管分类插件：`plugins-group-<分类>.conf`（zte / airoha / qualcommax / x86）
 - 管单机型插件：`plugins-<任务名>.conf`（可选）
 - 管外部 feed：`feeds.extra.conf`（可选）
 - 管外部单包：`packages.extra.conf`（可选）
@@ -67,8 +68,9 @@ CONFIG_LUCI_LANG_zh_Hans=y
 然后依次叠加插件清单（后者覆盖前者）：
 
 1. `plugins.conf` —— 共用插件
-2. `plugins-<任务名>.conf` —— 只给这一台设备加的
-3. `files/` 目录（如果存在）—— 覆盖进固件根目录
+2. `plugins-group-<分类>.conf` —— 该分类（zte / airoha / qualcommax / x86）共享的
+3. `plugins-<任务名>.conf` —— 只给这一台设备加的
+4. `files/` 目录（如果存在）—— 覆盖进固件根目录
 
 最后 `make defconfig`，让 Kconfig 自己补齐依赖、剔掉不成立的包。
 
@@ -135,10 +137,23 @@ zte      zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx2
 
 ## 六、管插件
 
-### 共用 vs 单机型
+### 共用 / 分类 / 单机
 
 - 想所有机型都带 → 写 `plugins.conf`
+- 想让某一类机型带 → 写 `plugins-group-<分类>.conf`（zte / airoha / qualcommax / x86）
 - 只想某台设备带 → 建 `plugins-<任务名>.conf`，例如 `plugins-x86-64.conf`
+
+叠加顺序 `plugins.conf` → `plugins-group-<分类>.conf` → `plugins-<任务名>.conf`，
+与上游的分层对应关系：`DEVICE_TYPE` → `DEFAULT_PACKAGES.<type>` 对应分类层，
+设备 `DEVICE_PACKAGES` 由 profile 自动带入（不用写），
+`.config` 里的 `CONFIG_TARGET_DEVICE_PACKAGES_*` 对应单机层。
+
+### 上游包集对照（只读）
+
+每次运行都会跑一步「上游包集对照」：从 `tmp/.targetinfo` 取出该机型真实的上游包集
+（`Default-Packages` + `Target-Profile-Packages`），与 `baseline/upstream-<任务名>.txt` 比对，
+多出或少了就报 `::warning::`（不会让构建失败）。第一次没有基线文件时，日志会打印上游包集，
+把它另存为 `baseline/upstream-<任务名>.txt` 就建立了基线；以后上游增删设备包就能在日志里看到。
 
 ### 当前基线
 

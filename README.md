@@ -32,15 +32,29 @@ zte    zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx279
 同一子目标的多台设备必须分成多行、多 job——写进同一个 `.config` 时 `make defconfig`
 只会保留最后一台。
 
-## 插件：共用 + 单机型
+## 插件：三层（共用 / 分类 / 单机）
 
 - `plugins.conf` —— **共用插件**，所有机型都编。一行一个包名，`-包名` 表示关掉。
-- `plugins-<任务名>.conf` —— **单机型插件**（可选）。比如 `plugins-x86-64.conf`，
-  只在这台设备上生效；工作流先应用 `plugins.conf`，再应用它。
+- `plugins-group-<分类>.conf` —— **分类插件**（可选）：`plugins-group-zte.conf`、
+  `plugins-group-airoha.conf`、`plugins-group-qualcommax.conf`、`plugins-group-x86.conf`。
+  只对 `devices.conf` 第一列是该分类的机型生效。
+- `plugins-<任务名>.conf` —— **单机型插件**（可选）。比如 `plugins-x86-64.conf`，只在这一台生效。
 
-目前 `plugins.conf` 里是 32 项，等于上游 router 型机型的默认插件集
-（`include/target.mk` 的 `DEFAULT_PACKAGES.router`）里还真实存在的那些——
-zte 平台的 `DEVICE_TYPE` 是 `basic`，基础集是空的，所以不写这份清单就只剩 24 项目标包。
+工作流按 `plugins.conf` → `plugins-group-<分类>.conf` → `plugins-<任务名>.conf` 的顺序叠加，
+后一层覆盖前一层（`-包名` 优先于同名正项）。这跟上游 coolsnowwolf/lede 的分层一一对应：
+
+| 上游机制 | 本仓库对应 |
+| --- | --- |
+| `DEVICE_TYPE:=basic/router/nas` → `DEFAULT_PACKAGES.<type>` | 各 `plugins-group-<分类>.conf` |
+| 设备 `define Device/xxx` 的 `DEVICE_PACKAGES`（含 `ZTE_ONU_COMMON_PACKAGES`） | 不用写，选对 `devices.conf` 的设备符号就自动进固件 |
+| `.config` 里 `CONFIG_TARGET_DEVICE_PACKAGES_<board>_DEVICE_<dev>` | `plugins-<任务名>.conf` |
+
+`plugins.conf` 里保留的是「所有机型都想要」的那部分；zte 平台的 `DEVICE_TYPE` 是 `basic`，
+上游默认集为空，光猫的 25 个 ONU 专用包由 `DEVICE_PACKAGES` 自动带入。
+
+每次构建还会跑一步只读的「上游包集对照」：从 `tmp/.targetinfo` 里 dump 出该机型真实的上游包集
+（平台默认 + 设备专属），和 `baseline/upstream-<任务名>.txt` 比较，多出/少了就给 `::warning::`。
+首次运行没有基线文件时会把上游包集打印出来，复制成 `baseline/upstream-<任务名>.txt` 即可建立基线。
 
 被设备 `DEVICE_PACKAGES` 强行 `select` 的包用减号关不掉，只会给一条 `::warning::`。
 
