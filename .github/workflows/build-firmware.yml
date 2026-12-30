@@ -154,8 +154,7 @@ jobs:
               dest="extra/repo-$n"
               mkdir -p extra
               git clone --depth 1 "$url" "$dest"
-              cloned="$cloned$url	$dest
-"
+              cloned="$(printf '%s\n%s\t%s' "$cloned" "$url" "$dest")"
             fi
             src="$dest"
             [ -n "$sub" ] && src="$dest/$sub"
