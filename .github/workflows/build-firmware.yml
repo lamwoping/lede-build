@@ -143,19 +143,30 @@ jobs:
           set -e
           F="$GITHUB_WORKSPACE/packages.extra.conf"
           [ -s "$F" ] || { echo "没有 packages.extra.conf，跳过"; exit 0; }
+          # cloned 记录 "url<TAB>目录"，同一 URL 只 clone 一次（多个包同仓时复用）
           cloned=""
+          n=0
           while read -r name url sub _; do
             case "$name" in ''|'#'*) continue ;; esac
-            dest="extra/$name"
-            if ! echo " $cloned " | grep -q " $url "; then
+            dest=$(printf '%s\n' "$cloned" | awk -F'\t' -v u="$url" '$1==u{print $2; exit}')
+            if [ -z "$dest" ]; then
+              n=$((n + 1))
+              dest="extra/repo-$n"
               mkdir -p extra
               git clone --depth 1 "$url" "$dest"
-              cloned="$cloned $url"
+              cloned="$cloned$url	$dest
+"
             fi
             src="$dest"
             [ -n "$sub" ] && src="$dest/$sub"
-            [ -f "$src/Makefile" ] || { echo "::error::$name 目录下没有 Makefile"; exit 1; }
+            [ -f "$src/Makefile" ] || { echo "::error::$name 目录下没有 Makefile（$src）"; exit 1; }
             rm -rf "package/$name"; cp -a "$src" "package/$name"; rm -rf "package/$name/.git"
+            # GitHub 网页上传/部分仓库不带可执行位，这里按 OpenWrt 约定补齐
+            for f in "package/$name"/root/etc/init.d/* "package/$name"/root/etc/uci-defaults/* \
+                     "package/$name"/root/etc/hotplug.d/*/* "package/$name"/root/usr/libexec/*/* \
+                     "package/$name"/root/lib/upgrade/*.sh "package/$name"/root/usr/share/rpcd/ucode/* ; do
+              [ -f "$f" ] && chmod +x "$f"
+            done
             pkg=$(sed -n 's/^[[:space:]]*PKG_NAME[[:space:]]*[?:]*=[[:space:]]*//p' "package/$name/Makefile" | head -n1 | tr -d '[:space:]')
             echo "[i] $name -> package/$name (PKG_NAME=${pkg:-未声明})"
           done < "$F"
