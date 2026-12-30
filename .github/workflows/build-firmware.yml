@@ -154,7 +154,8 @@ jobs:
               dest="extra/repo-$n"
               mkdir -p extra
               git clone --depth 1 "$url" "$dest"
-              cloned="$(printf '%s\n%s\t%s' "$cloned" "$url" "$dest")"
+              cloned="$cloned$url	$dest
+"
             fi
             src="$dest"
             [ -n "$sub" ] && src="$dest/$sub"
@@ -170,6 +171,12 @@ jobs:
             echo "[i] $name -> package/$name (PKG_NAME=${pkg:-未声明})"
           done < "$F"
 
+      - name: 额外补丁（可选）
+        working-directory: src
+        run: |
+          P="$GITHUB_WORKSPACE/patches.extra.sh"
+          [ -s "$P" ] || { echo "没有 patches.extra.sh，跳过"; exit 0; }
+          bash "$P"
       - name: 写入机型配置 + 插件清单
         working-directory: src
         run: |
