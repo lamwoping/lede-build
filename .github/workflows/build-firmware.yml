@@ -131,7 +131,7 @@ jobs:
         working-directory: src
         run: |
           if [ -s "$GITHUB_WORKSPACE/feeds.extra.conf" ]; then
-            extra=$(grep -E '^[[:space:]]*src-[[:space:]]' "$GITHUB_WORKSPACE/feeds.extra.conf" || true)
+            extra=$(grep -E '^[[:space:]]*src-' "$GITHUB_WORKSPACE/feeds.extra.conf" || true)
             [ -n "$extra" ] && echo "$extra" | tee -a feeds.conf.default
           fi
           ./scripts/feeds update -a
@@ -204,6 +204,18 @@ jobs:
             echo "::error::设备 ${sym} 没有进入配置（名字拼错，或该子目标不支持这台设备）"
             fail=1
           fi
+          # 先收集三层清单里所有「-包名」，被本仓库有意关掉的包不再当成缺失报错
+          DELS=""
+          for cf in "$GITHUB_WORKSPACE/plugins.conf" \
+                    "$GITHUB_WORKSPACE/plugins-group-${{ matrix.group }}.conf" \
+                    "$GITHUB_WORKSPACE/plugins-${{ matrix.key }}.conf"; do
+            [ -s "$cf" ] || continue
+            while IFS= read -r raw; do
+              line="${raw%%#*}"
+              line="$(printf '%s' "$line" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+              case "$line" in -*) DELS="$DELS ${line#-}" ;; esac
+            done < "$cf"
+          done
           check_conf() {
             [ -s "$1" ] || return 0
             while IFS= read -r raw; do
@@ -215,9 +227,14 @@ jobs:
                     if grep -qE "^${s}=y$" .config; then
                       echo "::warning::插件 '${line#-}' 想关掉但仍是 =y，可能被别的包强行 select"
                     fi ;;
-                *)  s="CONFIG_PACKAGE_${line}"
+                *)  case " $DELS " in
+                      *" ${line} "*)
+                        echo "[i] 插件 '${line}' 已被负项关掉（本仓库有意为之），跳过检查"
+                        continue ;;
+                    esac
+                    s="CONFIG_PACKAGE_${line}"
                     if ! grep -qE "^${s}=y$" .config; then
-                      if grep -qE "^${s}=" .config; then
+                      if grep -qE "^${s}=" .config || grep -qE "^# ${s} is not set$" .config; then
                         echo "::error::插件 '${line}' 存在但被关掉了：依赖没满足"
                         fail=1
                       else
