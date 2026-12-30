@@ -154,8 +154,7 @@ jobs:
               dest="extra/repo-$n"
               mkdir -p extra
               git clone --depth 1 "$url" "$dest"
-              cloned="$cloned$url	$dest
-"
+              cloned="$(printf '%s\n%s	%s' "$cloned" "$url" "$dest")"
             fi
             src="$dest"
             [ -n "$sub" ] && src="$dest/$sub"
@@ -177,6 +176,7 @@ jobs:
           P="$GITHUB_WORKSPACE/patches.extra.sh"
           [ -s "$P" ] || { echo "没有 patches.extra.sh，跳过"; exit 0; }
           bash "$P"
+
       - name: 写入机型配置 + 插件清单
         working-directory: src
         run: |
