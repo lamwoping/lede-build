@@ -58,6 +58,28 @@ zte    zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx279
 
 被设备 `DEVICE_PACKAGES` 强行 `select` 的包用减号关不掉，只会给一条 `::warning::`。
 
+**现役分层**（2026-12-30 起）：
+
+| 层 | 放了什么 |
+| --- | --- |
+| `plugins.conf`（共用，全 9 台） | natmap / ttyd / usb-printer / tailscale-community / smartdns / ksmbd / arpbind，猫点饭四个包（主题 + 应用 + data + stun），Lusion 主题 |
+| `plugins-group-zte.conf` | 额外必装 `luci-app-zte-oc`、`luci-app-zte-audit` |
+| `plugins-group-{zte,airoha,qualcommax}.conf` | 负项：去掉 passwall / openclash / nikki / ssr-plus / ddns（`x86` 不参与，仍保留） |
+| `plugins-zte-g7615av5.conf`、`plugins-an7581-hg5585f-{ct,cu}.conf`、`plugins-ipq60xx-jdcloud-re-ss-01.conf` | 这 4 台设备 define 里带无线包，单独加 `wifischedule` + `wifihistory`；无线的 F7005MV3 / SG350H / Nokia XG-040G-MD / HG5382A / x86 不加 |
+
+## 已知缺口：`luci-app-prism` / `luci-app-lumen` 还没加
+
+这两个包**不在 coolsnowwolf/lede 主树和它的任何 feed 里**，唯一来源是
+`fxfall/ZWRT` 仓库的 `package/fxfall/` 目录（整个仓库约 420 MB，每个 job 都要 clone 一次）。
+
+另外 `luci-app-prism` 的 Makefile 里有 `+TARGET_zte:kmod-npu-tun`，
+而 `kmod-npu-tun` 是 ZWRT 自研的驱动，lede 没有 —— 所以它**在 3 台 ZTE 上必然编不过**，
+只能给 airoha / qualcommax / x86。
+
+要加的话，最省事的做法是把这两个包目录单独 fork 成一个小仓库，再用 `packages.extra.conf`
+拉进来（顺带还要修 `packages.extra.conf` 里「同一个仓库写两行时第二次不会 clone」的复用问题）。
+
+
 ## 第三方插件：两种方式
 
 **1. 整仓 feed** —— 写 `feeds.extra.conf`，格式同 `feeds.conf.default`，只取 `src-` 开头的行：
