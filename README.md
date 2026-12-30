@@ -62,22 +62,25 @@ zte    zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx279
 
 | 层 | 放了什么 |
 | --- | --- |
-| `plugins.conf`（共用，全 9 台） | natmap / ttyd / usb-printer / tailscale-community / smartdns / ksmbd / arpbind，猫点饭四个包（主题 + 应用 + data + stun），Lusion 主题 |
+| `plugins.conf`（共用，全 9 台） | natmap / ttyd / usb-printer / tailscale-community / smartdns / ksmbd / arpbind，猫点饭四个包（主题 + 应用 + data + stun），Lusion 主题，`luci-app-lumen` |
 | `plugins-group-zte.conf` | 额外必装 `luci-app-zte-oc`、`luci-app-zte-audit` |
 | `plugins-group-{zte,airoha,qualcommax}.conf` | 负项：去掉 passwall / openclash / nikki / ssr-plus / ddns（`x86` 不参与，仍保留） |
+| `plugins-group-{airoha,qualcommax,x86}.conf` | 额外加 `luci-app-prism`（ZTE 三台没有，原因见下） |
 | `plugins-zte-g7615av5.conf`、`plugins-an7581-hg5585f-{ct,cu}.conf`、`plugins-ipq60xx-jdcloud-re-ss-01.conf` | 这 4 台设备 define 里带无线包，单独加 `wifischedule` + `wifihistory`；无线的 F7005MV3 / SG350H / Nokia XG-040G-MD / HG5382A / x86 不加 |
 
-## 已知缺口：`luci-app-prism` / `luci-app-lumen` 还没加
+## 外部单包：`luci-app-prism` / `luci-app-lumen`
 
-这两个包**不在 coolsnowwolf/lede 主树和它的任何 feed 里**，唯一来源是
-`fxfall/ZWRT` 仓库的 `package/fxfall/` 目录（整个仓库约 420 MB，每个 job 都要 clone 一次）。
+这两个包**不在 coolsnowwolf/lede 主树和它的任何 feed 里**，唯一来源是 `fxfall/ZWRT` 的
+`package/fxfall/`（整仓约 420 MB）。为了不让每个 job 都 clone 整仓，已经把它们抠成一个小镜像仓：
 
-另外 `luci-app-prism` 的 Makefile 里有 `+TARGET_zte:kmod-npu-tun`，
-而 `kmod-npu-tun` 是 ZWRT 自研的驱动，lede 没有 —— 所以它**在 3 台 ZTE 上必然编不过**，
-只能给 airoha / qualcommax / x86。
+- 仓库：`https://github.com/lamwoping/lede-fxfall-pkgs`（根目录两个子目录，共 58 个文件、约 1 MB）
+- 源码固定在上游提交 `0202a35`（`fxfall/ZWRT` 分支 `next`），上游更新后需要重新抠一次
+- 接法：`packages.extra.conf` 写两行（同 URL 复用一次 clone，工作流已支持）；`plugins.conf` 写 `luci-app-lumen`
+- 权限：网页上传会丢可执行位，工作流在拷贝后会按 OpenWrt 约定 `chmod +x`（`init.d`/`uci-defaults`/`hotplug.d`/`libexec`/`lib/upgrade/*.sh`/`rpcd/ucode`）
 
-要加的话，最省事的做法是把这两个包目录单独 fork 成一个小仓库，再用 `packages.extra.conf`
-拉进来（顺带还要修 `packages.extra.conf` 里「同一个仓库写两行时第二次不会 clone」的复用问题）。
+`luci-app-prism` 的 Makefile 里有 `+TARGET_zte:kmod-npu-tun`，而 `kmod-npu-tun` 是 ZWRT 自研驱动、
+lede 没有 —— 所以它**在 3 台 ZTE 上编不过**，只给 airoha / qualcommax / x86。
+`luci-app-lumen` 依赖全通用（openssl / uci / json-c / nftables-json），9 台都给。
 
 
 ## 第三方插件：两种方式
