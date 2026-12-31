@@ -57,18 +57,19 @@ zte    zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx279
 
 | 层 | 放了什么 |
 | --- | --- |
-| `plugins.conf`（共用，全 9 台） | 基础网络（iptables / ipset / tproxy / veth / sched / xdp-diag）、curl + CA、`default-settings`、`luci`；ddns 三件 + upnp / autoreboot / arpbind / filetransfer / vsftpd / vlmcsd / nlbwmon / wol / ssr-plus；natmap / usb-printer / ttyd / tailscale-community / smartdns / ksmbd；猫点饭四包（主题 + 应用 + data + stun）；Lusion 主题；**`lucky` + `luci-app-lucky`** |
+| `plugins.conf`（共用，全 9 台） | 基础网络（iptables / ipset / tproxy / veth / sched / xdp-diag）、curl + CA、`default-settings`、`luci`；ddns 三件 + upnp / autoreboot / arpbind / filetransfer / vsftpd / vlmcsd / nlbwmon / wol / ssr-plus；natmap / usb-printer / ttyd / tailscale-community / smartdns / ksmbd；猫点饭四包（主题 + 应用 + data + stun）；Lusion 主题；**`luci-app-lumen`**（外部单包） |
 | `plugins-group-zte.conf` | 平台包 zmesh / prplmesh / zte-iptv / autocore-arm，必装 **`luci-app-zte-oc`、`luci-app-zte-audit`**；负项：passwall / openclash / nikki / ssr-plus / ddns 三件 |
 | `plugins-group-{airoha,qualcommax}.conf` | `autocore-arm`；负项同上；**nikki 四件套**（见下） |
 | `plugins-group-x86.conf` | `autocore-x86`；**nikki 四件套**；不带任何负项（所有包全留） |
 | `plugins-{zte-g7615av5, an7581-hg5585f-ct, an7581-hg5585f-cu, ipq60xx-jdcloud-re-ss-01}.conf` | 这 4 台的 device define 带无线包，单独加 `luci-app-wifischedule` + `luci-app-wifihistory` |
 
-## 透明代理与内网工具：lucky + nikki（2026-12-31 换掉 lumen / prism）
+## 透明代理与内网工具：nikki + Lumen（2026-12-31 换掉 prism，lucky 也已换回 Lumen）
 
-**`lucky` 全机型，取代 `luci-app-lumen`。**
-lucky 在上游 feed（`coolsnowwolf/packages` 的 `net/lucky` v2.17.8 + `luci-app-lucky`），
-跟随 lede 一起维护，编译时按架构拉官方预编译二进制；lumen 是 `fxfall/ZWRT` 的外部单包，
-要自己维护镜像仓，还会随上游 ucode / 内核变动而碎。代价：lucky 自带 Web 端口，配置不在 LuCI 里。
+**`luci-app-lumen` 全机型，取代 `lucky` + `luci-app-lucky`。**
+lucky 是 Go 版（v2.17.8），编译时按架构拉官方预编译二进制，二进制大、常驻内存高，还自带一个 Web 端口、配置不在 LuCI 里。
+实测刷入 F7005MV3（#19 固件）后内存占用明显比之前的 Lumen 版高，所以改回 Lumen。
+Lumen 是纯 C（`lumend`，约 1 MB 级）+ LuCI 面板：DDNS、ACME 证书、反代、端口转发都有，零额外 Web 端口，配置全在 LuCI。
+代价是它不在 lede 主树和任何 feed 里，要自己维护一个小镜像仓 `lamwoping/lede-fxfall-pkgs`（只有这一个包，clone 很小）。
 
 **`nikki` 只给 airoha / qualcommax / x86，取代 `luci-app-prism`。**
 四件套一起写：`luci-app-nikki` + `nikki` + `mihomo-meta`（内核，体积大头 30~45 MB）+ `luci-i18n-nikki-zh-cn`。
@@ -91,13 +92,18 @@ src-git nikki  https://github.com/nikkinikki-org/OpenWrt-nikki.git;main     # Mi
 **2. 单个包** —— 写 `packages.extra.conf`，三列 `包名 仓库地址 [子目录]`，拷进 `package/<包名>`。
 现役一条：`luci-theme-lusion`（`cheneylaw/luci-theme-lusion`，仓库根就是包本体）。
 
-### 已弃用：`luci-app-prism` / `luci-app-lumen`
+### 外部单包：`luci-app-lumen`
 
-这两行的 `packages.extra.conf` 条目保留但已注释（`# [2026-12-31 弃用，改用 nikki|lucky]`）。
-它们不在 coolsnowwolf/lede 主树和任何 feed 里，唯一来源是 `fxfall/ZWRT` 的 `package/fxfall/`（整仓约 420 MB），
-所以当时抠成了小镜像仓 `lamwoping/lede-fxfall-pkgs`（锁 `0202a35`，58 个文件、约 1 MB）——**该镜像仓已于 2026-12-31 删除**。
-现在只作备用：真要用就从 `fxfall/ZWRT@0202a35` 重新抠一份单包、在插件清单里写回包名（删掉的那份不用了）。注意网页上传会丢可执行位，
-工作流拷贝后会按 OpenWrt 约定 `chmod +x`（`init.d` / `uci-defaults` / `hotplug.d` / `libexec` / `lib/upgrade/*.sh` / `rpcd/ucode`）。
+它不在 coolsnowwolf/lede 主树和任何 feed 里，原始来源是 `fxfall/ZWRT` 的 `package/fxfall/luci-app-lumen`（整仓约 420 MB，不适合直接 clone）。
+所以抠成小镜像仓 **`lamwoping/lede-fxfall-pkgs`**（2026-12-31 重建，只放 `luci-app-lumen`，58 个文件、约 1 MB），
+`packages.extra.conf` 里一行：`luci-app-lumen  https://github.com/lamwoping/lede-fxfall-pkgs.git  luci-app-lumen`。
+以后升级：从 `fxfall/ZWRT` 重新拷包、推到镜像仓即可，`plugins.conf` 不用改。
+网页上传会丢可执行位，工作流拷贝后会按 OpenWrt 约定 `chmod +x`（`init.d` / `uci-defaults` / `hotplug.d` / `libexec` / `lib/upgrade/*.sh` / `rpcd/ucode`）。
+
+### 已弃用：`luci-app-prism` / `lucky`
+
+`luci-app-prism` 换成 nikki 四件套（airoha / qualcommax / x86）；`lucky` + `luci-app-lucky` 因内存占用过高换回 Lumen。
+两行都在 `packages.extra.conf` / `plugins.conf` 里留了注释说明，需要时取消注释即可回退。
 
 ## `patches.extra.sh`：Lusion 主题的 luci-arp 冲突
 
@@ -137,7 +143,7 @@ src-git nikki  https://github.com/nikkinikki-org/OpenWrt-nikki.git;main     # Mi
 ## 其他文件
 
 - `feeds.extra.conf` —— 额外整仓 feed（现役 maofan + nikki）
-- `packages.extra.conf` —— 外部单包（现役 lusion；prism/lumen 已注释）
+- `packages.extra.conf` —— 外部单包（现役 lusion、lumen；prism 已注释）
 - `patches.extra.sh` —— 编译前的补丁钩子（现役 lusion 改名隔离）
 - `baseline/` —— 9 台上游包集基线
 - `files/` —— （可选）覆盖进固件根目录的文件，如 `files/etc/uci-defaults/99-my-setup`
@@ -164,6 +170,7 @@ Release 标签形如 `lede-zte-f7005mv3-20261227-12`，`cleanup` job 只保留�
 ## 变更记录
 
 - **2026-12-31**：`lumen` → `lucky`（全机型）、`prism` → `nikki` 四件套（airoha / qualcommax / x86）；
+- **2026-12-31（同日回退）**：实测 `lucky` 常驻内存偏高 → 全机型改回 `luci-app-lumen`，镜像仓 `lede-fxfall-pkgs` 重建（只放 lumen）；`erofs-utils` 的 kernel.org 源 403 → `patches.extra.sh` 切成 GitHub git 源
   `feeds.extra.conf` 增 `nikki` feed；建立 9 台基线；工作流在缺基线时把清单写进运行摘要。
   同日踩坑并修复：上传时整份覆盖 `feeds.extra.conf`，丢掉原有 `maofan` feed，导致一轮 9 台报 45 errors。
 - **2026-12-30**：新增 `patches.extra.sh` 与「额外补丁」步骤，解决 lusion 的 `luci-arp` 冲突；
