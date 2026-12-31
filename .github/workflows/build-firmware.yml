@@ -324,7 +324,7 @@ jobs:
       - name: 编译
         if: ${{ !inputs.check_only }}
         working-directory: src
-        run: make -j$(nproc) || make -j1 V=s
+        run: bash "$GITHUB_WORKSPACE/build-compile.sh"
 
       - name: 收集产物
         if: ${{ !inputs.check_only }}
