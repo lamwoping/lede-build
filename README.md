@@ -8,7 +8,7 @@
 ## 一个工作流，四类机型，勾哪类编哪类
 
 只有一个工作流 `build-firmware.yml`。点 Run workflow 时有四个分类勾选框，
-勾中的分类下的所有设备各编一份（每台设备一个 job，互不干扰）。
+勾中的分类下的所有设备各编一份（每台设备一个 job，互不干扰），共 9 台。
 
 | 分类（勾选框） | 源码位置 | 设备 |
 |---|---|---|
@@ -35,10 +35,12 @@ zte    zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx279
 ## 插件：三层（共用 / 分类 / 单机）
 
 - `plugins.conf` —— **共用插件**，所有机型都编。一行一个包名，`-包名` 表示关掉。
-- `plugins-group-<分类>.conf` —— **分类插件**（可选）：`plugins-group-zte.conf`、
+- `plugins-group-<分类>.conf` —— **分类插件**：`plugins-group-zte.conf`、
   `plugins-group-airoha.conf`、`plugins-group-qualcommax.conf`、`plugins-group-x86.conf`。
   只对 `devices.conf` 第一列是该分类的机型生效。
-- `plugins-<任务名>.conf` —— **单机型插件**（可选）。比如 `plugins-x86-64.conf`，只在这一台生效。
+- `plugins-<任务名>.conf` —— **单机型插件**。现有 4 个：`plugins-zte-g7615av5.conf`、
+  `plugins-an7581-hg5585f-ct.conf`、`plugins-an7581-hg5585f-cu.conf`、
+  `plugins-ipq60xx-jdcloud-re-ss-01.conf`，只在这 4 台生效。
 
 工作流按 `plugins.conf` → `plugins-group-<分类>.conf` → `plugins-<任务名>.conf` 的顺序叠加，
 后一层覆盖前一层（`-包名` 优先于同名正项）。这跟上游 coolsnowwolf/lede 的分层一一对应：
@@ -49,80 +51,122 @@ zte    zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx279
 | 设备 `define Device/xxx` 的 `DEVICE_PACKAGES`（含 `ZTE_ONU_COMMON_PACKAGES`） | 不用写，选对 `devices.conf` 的设备符号就自动进固件 |
 | `.config` 里 `CONFIG_TARGET_DEVICE_PACKAGES_<board>_DEVICE_<dev>` | `plugins-<任务名>.conf` |
 
-`plugins.conf` 里保留的是「所有机型都想要」的那部分；zte 平台的 `DEVICE_TYPE` 是 `basic`，
-上游默认集为空，光猫的 25 个 ONU 专用包由 `DEVICE_PACKAGES` 自动带入。
-
-每次构建还会跑一步只读的「上游包集对照」：从 `tmp/.targetinfo` 里 dump 出该机型真实的上游包集
-（平台默认 + 设备专属），和 `baseline/upstream-<任务名>.txt` 比较，多出/少了就给 `::warning::`。
-首次运行没有基线文件时会把上游包集打印出来，复制成 `baseline/upstream-<任务名>.txt` 即可建立基线。
-
 被设备 `DEVICE_PACKAGES` 强行 `select` 的包用减号关不掉，只会给一条 `::warning::`。
 
-**现役分层**（2026-12-30 起）：
+## 现役分层（2026-12-31 起）
 
 | 层 | 放了什么 |
 | --- | --- |
-| `plugins.conf`（共用，全 9 台） | natmap / ttyd / usb-printer / tailscale-community / smartdns / ksmbd / arpbind，猫点饭四个包（主题 + 应用 + data + stun），Lusion 主题，`luci-app-lumen` |
-| `plugins-group-zte.conf` | 额外必装 `luci-app-zte-oc`、`luci-app-zte-audit` |
-| `plugins-group-{zte,airoha,qualcommax}.conf` | 负项：去掉 passwall / openclash / nikki / ssr-plus / ddns（`x86` 不参与，仍保留） |
-| `plugins-group-{airoha,qualcommax,x86}.conf` | 额外加 `luci-app-prism`（ZTE 三台没有，原因见下） |
-| `plugins-zte-g7615av5.conf`、`plugins-an7581-hg5585f-{ct,cu}.conf`、`plugins-ipq60xx-jdcloud-re-ss-01.conf` | 这 4 台设备 define 里带无线包，单独加 `wifischedule` + `wifihistory`；无线的 F7005MV3 / SG350H / Nokia XG-040G-MD / HG5382A / x86 不加 |
+| `plugins.conf`（共用，全 9 台） | 基础网络（iptables / ipset / tproxy / veth / sched / xdp-diag）、curl + CA、`default-settings`、`luci`；ddns 三件 + upnp / autoreboot / arpbind / filetransfer / vsftpd / vlmcsd / nlbwmon / wol / ssr-plus；natmap / usb-printer / ttyd / tailscale-community / smartdns / ksmbd；猫点饭四包（主题 + 应用 + data + stun）；Lusion 主题；**`lucky` + `luci-app-lucky`** |
+| `plugins-group-zte.conf` | 平台包 zmesh / prplmesh / zte-iptv / autocore-arm，必装 **`luci-app-zte-oc`、`luci-app-zte-audit`**；负项：passwall / openclash / nikki / ssr-plus / ddns 三件 |
+| `plugins-group-{airoha,qualcommax}.conf` | `autocore-arm`；负项同上；**nikki 四件套**（见下） |
+| `plugins-group-x86.conf` | `autocore-x86`；**nikki 四件套**；不带任何负项（所有包全留） |
+| `plugins-{zte-g7615av5, an7581-hg5585f-ct, an7581-hg5585f-cu, ipq60xx-jdcloud-re-ss-01}.conf` | 这 4 台的 device define 带无线包，单独加 `luci-app-wifischedule` + `luci-app-wifihistory` |
 
-## 外部单包：`luci-app-prism` / `luci-app-lumen`
+## 透明代理与内网工具：lucky + nikki（2026-12-31 换掉 lumen / prism）
 
-这两个包**不在 coolsnowwolf/lede 主树和它的任何 feed 里**，唯一来源是 `fxfall/ZWRT` 的
-`package/fxfall/`（整仓约 420 MB）。为了不让每个 job 都 clone 整仓，已经把它们抠成一个小镜像仓：
+**`lucky` 全机型，取代 `luci-app-lumen`。**
+lucky 在上游 feed（`coolsnowwolf/packages` 的 `net/lucky` v2.17.8 + `luci-app-lucky`），
+跟随 lede 一起维护，编译时按架构拉官方预编译二进制；lumen 是 `fxfall/ZWRT` 的外部单包，
+要自己维护镜像仓，还会随上游 ucode / 内核变动而碎。代价：lucky 自带 Web 端口，配置不在 LuCI 里。
 
-- 仓库：`https://github.com/lamwoping/lede-fxfall-pkgs`（根目录两个子目录，共 58 个文件、约 1 MB）
-- 源码固定在上游提交 `0202a35`（`fxfall/ZWRT` 分支 `next`），上游更新后需要重新抠一次
-- 接法：`packages.extra.conf` 写两行（同 URL 复用一次 clone，工作流已支持）；`plugins.conf` 写 `luci-app-lumen`
-- 权限：网页上传会丢可执行位，工作流在拷贝后会按 OpenWrt 约定 `chmod +x`（`init.d`/`uci-defaults`/`hotplug.d`/`libexec`/`lib/upgrade/*.sh`/`rpcd/ucode`）
+**`nikki` 只给 airoha / qualcommax / x86，取代 `luci-app-prism`。**
+四件套一起写：`luci-app-nikki` + `nikki` + `mihomo-meta`（内核，体积大头 30~45 MB）+ `luci-i18n-nikki-zh-cn`。
+它要求 firewall4，并自动带入 `kmod-nft-tproxy` / `kmod-nft-socket` / `kmod-inet-diag` / `kmod-tun` / `kmod-dummy` / `yq`。
 
-`luci-app-prism` 的 Makefile 里有 `+TARGET_zte:kmod-npu-tun`，而 `kmod-npu-tun` 是 ZWRT 自研驱动、
-lede 没有 —— 所以它**在 3 台 ZTE 上编不过**，只给 airoha / qualcommax / x86。
-`luci-app-lumen` 依赖全通用（openssl / uci / json-c / nftables-json），9 台都给。
+ZTE 三台**不给**透明代理：prism 原本就因 `DEPENDS` 里的 `+TARGET_zte:kmod-npu-tun`（ZWRT 自研驱动，lede 没有）
+在 ZTE 上编不过；光猫定位也用不上，还给 flash 添压力。prism 要用就在设备上单独装 apk。
+`plugins-group-zte.conf` 里保留 `-luci-app-nikki` 作兜底。
 
+## 第三方来源：两种方式
 
-## 第三方插件：两种方式
-
-**1. 整仓 feed** —— 写 `feeds.extra.conf`，格式同 `feeds.conf.default`，只取 `src-` 开头的行：
-
-```
-src-git kenzok8 https://github.com/kenzok8/openwrt-packages.git
-```
-
-**2. 单个包** —— 写 `packages.extra.conf`，三列 `包名 仓库地址 [子目录]`：
+**1. 整仓 feed** —— 写 `feeds.extra.conf`，格式同 `feeds.conf.default`，只取 `src-` 开头的行。
+现役两条：
 
 ```
-luci-app-nikki  https://github.com/nikkinikki-org/OpenWrt-nikki.git  luci-app-nikki
+src-git maofan https://github.com/huladabang/luci-theme-maofan.git          # 猫点饭：一仓 5 包
+src-git nikki  https://github.com/nikkinikki-org/OpenWrt-nikki.git;main     # Mihomo：一仓 4 包
 ```
 
-拉下来后拷进 `package/<包名>`，并在 `plugins.conf` 里写上它真实的 `PKG_NAME`。
+**2. 单个包** —— 写 `packages.extra.conf`，三列 `包名 仓库地址 [子目录]`，拷进 `package/<包名>`。
+现役一条：`luci-theme-lusion`（`cheneylaw/luci-theme-lusion`，仓库根就是包本体）。
 
-## 校验（check_only）
+### 已弃用：`luci-app-prism` / `luci-app-lumen`
 
-勾上 `check_only` 就只跑到校验为止，不出固件，2~3 分钟：
+这两行的 `packages.extra.conf` 条目保留但已注释（`# [2026-12-31 弃用，改用 nikki|lucky]`）。
+它们不在 coolsnowwolf/lede 主树和任何 feed 里，唯一来源是 `fxfall/ZWRT` 的 `package/fxfall/`（整仓约 420 MB），
+所以当时抠成了小镜像仓 `lamwoping/lede-fxfall-pkgs`（锁 `0202a35`，58 个文件、约 1 MB）。
+现在只作备用：要用就把注释去掉、在插件清单里写回包名。注意网页上传会丢可执行位，
+工作流拷贝后会按 OpenWrt 约定 `chmod +x`（`init.d` / `uci-defaults` / `hotplug.d` / `libexec` / `lib/upgrade/*.sh` / `rpcd/ucode`）。
 
-拉源码 → 装 feeds → 写 `.config` → `make defconfig` → 逐条核对设备符号和插件名是否真进了配置。
+## `patches.extra.sh`：Lusion 主题的 luci-arp 冲突
 
-能抓三类问题：包名拼错 / feed 没装 / 设备符号不存在。
-`kmod-*` 在某机型内核里根本不存在时只给 warning（上游同样静默跳过）。
+`luci-theme-lusion` 自带 `root/usr/libexec/luci-arp`，和 `luci-mod-status` 里的同名文件撞车，
+装包时报 `trying to overwrite usr/libexec/luci-arp owned by luci-mod-status`，
+曾让三台 ZTE 各跑 3 小时 40 分后集体失败。
+
+`patches.extra.sh` 在 feeds 装完之后把它改名成 `lusion-arp`，并同步改掉两处引用：
+`htdocs/.../lusion/overview.js` 里的 `fs.exec('/usr/libexec/luci-arp')`，
+以及 `root/usr/share/rpcd/acl.d/luci-theme-lusion.json` 的 exec 白名单。
+
+## 校验与基线
+
+勾上 `check_only` 就只跑到校验为止，不编译、不出包，整轮约 **5 分钟**：
+拉源码 → 装 feeds → 写 `.config` → `make defconfig` → 逐条核对设备符号和插件名。
+
+能抓三类问题：包名拼错 / feed 没装 / 设备符号不存在（`::error::`，直接失败）；
+`kmod-*` 在某机型内核里不存在时只给 warning（上游同样静默跳过）。
+
+每次构建还会跑一步只读的「上游包集对照」：从 `tmp/.targetinfo` 里 dump 该机型真实的上游包集
+（平台默认 + 设备专属），和 `baseline/upstream-<任务名>.txt` 比较，多出/少了就给 `::warning::`。
+没有基线文件时，除了打印清单，还会把清单写进当次运行的 **Summary 页**——
+复制成 `baseline/upstream-<任务名>.txt` 提交即可建立基线。
+
+**现有 9 份基线**（纯上游数据，与插件清单无关）：
+
+| 机型 | 上游包数 | 机型 | 上游包数 |
+|---|---|---|---|
+| zte-f7005mv3 | 126 | an7581-hg5585f-ct | 82 |
+| zte-g7615av5 | 137 | an7581-hg5585f-cu | 81 |
+| zte-sg350h | 126 | ipq60xx-jdcloud-re-ss-01 | 91 |
+| an7581-nokia-xg-040g-md | 77 | x86-64 | 121 |
+| an7581-hg5382a | 76 | | |
+
+建立后复跑一遍，确认既没有「上游新增」也没有「上游已移除」——说明基线与上游当时状态一致。
 
 ## 其他文件
 
-- `feeds.extra.conf` —— 额外 feed（模板，默认全注释）
-- `packages.extra.conf` —— 外部单包（模板，默认全注释）
+- `feeds.extra.conf` —— 额外整仓 feed（现役 maofan + nikki）
+- `packages.extra.conf` —— 外部单包（现役 lusion；prism/lumen 已注释）
+- `patches.extra.sh` —— 编译前的补丁钩子（现役 lusion 改名隔离）
+- `baseline/` —— 9 台上游包集基线
 - `files/` —— （可选）覆盖进固件根目录的文件，如 `files/etc/uci-defaults/99-my-setup`
 
 ## 怎么跑
 
 1. Actions → 左侧 `Build lede 固件` → Run workflow
-2. 勾分类；要只校验就勾 `check_only`；`create_release` 默认开，编完直接发 Release
+2. 勾分类；要只校验就勾 `check_only`（此时记得把 `create_release` 关掉）；
+   `create_release` 默认开，编完直接发 Release
 3. 跑完在 Releases 下固件，或从当次运行的 Artifacts 下（保留 14 天）
 
+参考耗时：check_only 约 5 分钟；单台 ZTE 全量编译约 3 小时 20 分，9 台并行（受 runner 并发限制排队）。
 Release 标签形如 `lede-zte-f7005mv3-20261227-12`，`cleanup` job 只保留最近 12 个。
 
 ## 跟上游同步
 
-不需要 Sync fork，也不 fork 源码。每次运行都重新 clone 上游 master，所以永远编最新代码。
-想钉版本就在 `upstream_ref` 填分支名或标签（如 `v23.05`），留空即 master。
+不需要 Sync fork，也不 fork 源码。每次运行（含 check_only）都重新 clone 上游 master，
+所以永远编最新代码——上游的改动自动生效，本地没有需要 rebase 的东西。
+想钉版本就在 `upstream_ref` 填分支名或标签（如 `v23.05` 或某个 commit），留空即 master。
+
+上游动了包名、删了包时，check_only 会立刻报 error / 「上游已移除」。建议流程：
+**上游有新提交 → 先 check_only → 干净再全量编译**。
+
+## 变更记录
+
+- **2026-12-31**：`lumen` → `lucky`（全机型）、`prism` → `nikki` 四件套（airoha / qualcommax / x86）；
+  `feeds.extra.conf` 增 `nikki` feed；建立 9 台基线；工作流在缺基线时把清单写进运行摘要。
+  同日踩坑并修复：上传时整份覆盖 `feeds.extra.conf`，丢掉原有 `maofan` feed，导致一轮 9 台报 45 errors。
+- **2026-12-30**：新增 `patches.extra.sh` 与「额外补丁」步骤，解决 lusion 的 `luci-arp` 冲突；
+  三台 ZTE 全量编译通过（94 MB / 102 MB / 94 MB）。
+- **2026-12-29**：首版四分类工作流；加装 natmap / ttyd / ksmbd / smartdns / maofan / lusion；
+  ZTE 必装 `luci-app-zte-oc` + `luci-app-zte-audit`；无线机型加 `wifischedule` + `wifihistory`。
