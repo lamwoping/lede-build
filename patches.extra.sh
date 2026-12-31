@@ -1,24 +1,35 @@
-#!/bin/bash
-# ============================================================
-# 外部包补丁：在「放入外部插件」之后、「写入机型配置」之前执行
-# 只改 src/ 下已经拷进 package/ 的包，不影响上游源码仓
-# ============================================================
+#!/bin/sh
+# 修复 tools/erofs-utils 的下载源。
+# coolsnowwolf/lede 仍用 kernel.org 的 snapshot tarball（erofs-utils-1.8.10.tar.gz），
+# 但 kernel.org 现在对该路径一律返回 403，OpenWrt 的 sources 镜像里也没有这个包（404），
+# 四条镜像全挂 → 「ERROR: tools/erofs-utils failed to build」，只有需要打 erofs 镜像的
+# Nokia XG-040G-MD 会踩到。
+# 这里把它切成 git 源，指向 GitHub（runner 必通），pin 到 v1.8.10 的提交。
+
 set -e
 
-# ------------------------------------------------------------
-# luci-theme-lusion (0.3.0)：
-#   包自带 root/usr/libexec/luci-arp（一个读 /proc/net/arp 的探针），
-#   与 luci-mod-status 提供的同名文件冲突，opkg 安装时报
-#   "trying to overwrite usr/libexec/luci-arp"，整个 package/install 失败。
-#   处理：改名成 lusion-arp，并把包内所有对 /usr/libexec/luci-arp 的引用同步改掉。
-# ------------------------------------------------------------
-P=package/luci-theme-lusion
-if [ -f "$P/root/usr/libexec/luci-arp" ]; then
-  mv "$P/root/usr/libexec/luci-arp" "$P/root/usr/libexec/lusion-arp"
-  chmod +x "$P/root/usr/libexec/lusion-arp"
-  grep -rl '/usr/libexec/luci-arp' "$P" 2>/dev/null | while IFS= read -r f; do
-    sed -i 's#/usr/libexec/luci-arp#/usr/libexec/lusion-arp#g' "$f"
-    echo "[patch] 引用已改：$f"
-  done
-  echo "[patch] luci-theme-lusion: luci-arp -> lusion-arp（避开 luci-mod-status）"
+F=tools/erofs-utils/Makefile
+[ -f "$F" ] || { echo "[i] 无 tools/erofs-utils/Makefile，跳过"; exit 0; }
+
+if grep -q '^PKG_SOURCE_PROTO:=git' "$F"; then
+	echo "[i] tools/erofs-utils 已是 git 源，跳过"
+	exit 0
 fi
+
+sed -i \
+	-e '/^PKG_SOURCE:=/d' \
+	-e '/^PKG_HASH:=/d' \
+	-e 's|^PKG_SOURCE_URL=.*|PKG_SOURCE_URL:=https://github.com/erofs/erofs-utils.git|' \
+	"$F"
+
+sed -i '/^PKG_RELEASE:=/a PKG_SOURCE_PROTO:=git\nPKG_SOURCE_VERSION:=51b5939b5f783221310d25146e6a2019ba8129b6' "$F"
+
+grep -q '^PKG_SOURCE_PROTO:=git' "$F" || { echo "::error::erofs-utils 补丁未生效（未写入 PKG_SOURCE_PROTO）"; exit 1; }
+grep -q '^PKG_SOURCE_VERSION:=51b5939b' "$F" || { echo "::error::erofs-utils 补丁未生效（未写入 PKG_SOURCE_VERSION）"; exit 1; }
+if grep -q '^PKG_HASH' "$F"; then
+	echo "::error::erofs-utils 补丁未生效（仍残留 PKG_HASH）"
+	exit 1
+fi
+
+echo "[i] tools/erofs-utils 已切到 git 源：v1.8.10 @ 51b5939b（GitHub）"
+sed -n '8,16p' "$F"
