@@ -308,6 +308,12 @@ jobs:
           else
             echo "::warning::没有基线 baseline/upstream-${{ matrix.key }}.txt；本次上游包集如下，可原样存为该文件建立基线："
             sed 's/^/  /' /tmp/up.txt
+            {
+              echo "### 基线草案 ${{ matrix.key }}（$(wc -l < /tmp/up.txt) 个包）"
+              echo '```'
+              cat /tmp/up.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: 下载依赖源码
