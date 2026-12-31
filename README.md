@@ -57,7 +57,7 @@ zte    zte-f7005mv3        zte        zx279133   zte_f7005mv3          zte/zx279
 
 | 层 | 放了什么 |
 | --- | --- |
-| `plugins.conf`（共用，全 9 台） | 基础网络（iptables / ipset / tproxy / veth / sched / xdp-diag）、curl + CA、`default-settings`、`luci`；ddns 三件 + upnp / autoreboot / arpbind / filetransfer / vsftpd / vlmcsd / nlbwmon / wol / ssr-plus；natmap / usb-printer / ttyd / tailscale-community / smartdns / ksmbd；猫点饭四包（主题 + 应用 + data + stun）；Lusion 主题；**`luci-app-lumen`**（外部单包） |
+| `plugins.conf`（共用，全 9 台） | 基础网络（iptables / ipset / tproxy / veth / sched / xdp-diag）、curl + CA、`default-settings`、`luci`；ddns 三件 + upnp / autoreboot / arpbind / filetransfer / vsftpd / vlmcsd / nlbwmon / wol / ssr-plus；natmap / usb-printer / ttyd / tailscale-community / smartdns / ksmbd；猫点饭四包（主题 + 应用 + data + stun）；Lusion 主题；**`luci-app-lumen`**（外部单包）；**`luci-i18n-wifihistory-zh-cn`**（补丁生成） |
 | `plugins-group-zte.conf` | 平台包 zmesh / prplmesh / zte-iptv / autocore-arm，必装 **`luci-app-zte-oc`、`luci-app-zte-audit`**；负项：passwall / openclash / nikki / ssr-plus / ddns 三件 |
 | `plugins-group-{airoha,qualcommax}.conf` | `autocore-arm`；负项同上；**nikki 四件套**（见下） |
 | `plugins-group-x86.conf` | `autocore-x86`；**nikki 四件套**；不带任何负项（所有包全留） |
@@ -105,15 +105,34 @@ src-git nikki  https://github.com/nikkinikki-org/OpenWrt-nikki.git;main     # Mi
 `luci-app-prism` 换成 nikki 四件套（airoha / qualcommax / x86）；`lucky` + `luci-app-lucky` 因内存占用过高换回 Lumen。
 两行都在 `packages.extra.conf` / `plugins.conf` 里留了注释说明，需要时取消注释即可回退。
 
-## `patches.extra.sh`：Lusion 主题的 luci-arp 冲突
+## `patches.extra.sh`：三件事（erofs 源 / 默认主题 / wifihistory 中文）
 
-`luci-theme-lusion` 自带 `root/usr/libexec/luci-arp`，和 `luci-mod-status` 里的同名文件撞车，
-装包时报 `trying to overwrite usr/libexec/luci-arp owned by luci-mod-status`，
-曾让三台 ZTE 各跑 3 小时 40 分后集体失败。
+「额外补丁」步骤在「装完 feeds」之后、「写 .config」之前执行，现在做三件事：
 
-`patches.extra.sh` 在 feeds 装完之后把它改名成 `lusion-arp`，并同步改掉两处引用：
-`htdocs/.../lusion/overview.js` 里的 `fs.exec('/usr/libexec/luci-arp')`，
-以及 `root/usr/share/rpcd/acl.d/luci-theme-lusion.json` 的 exec 白名单。
+**1. `tools/erofs-utils` 切 git 源。** kernel.org 对该 snapshot tarball 一律 403，OpenWrt sources 镜像也没这个包，
+四条镜像全挂 → Nokia XG-040G-MD（要打 erofs 镜像）会踩「tools/erofs-utils failed to build」。补丁把它指到 GitHub，pin `v1.8.10 @ 51b5939b`。
+
+**2. 默认主题固定 `design`。** 首启时 `/etc/uci-defaults` 按文件名排序执行，三套主题互相覆盖：
+
+| 包 | 脚本 | 行为 |
+| --- | --- | --- |
+| `luci-theme-maofan` | `30-luci-theme-maofan` | 只注册 `luci.themes.Maofan`，**不激活** |
+| `luci-theme-design` | `30_luci-theme-design` | 写 `mediaurlbase=/luci-static/design` |
+| `luci-theme-lusion` | `85_luci-theme-lusion` | **无条件**写 `mediaurlbase=/luci-static/lusion` |
+
+`85_` 晚于 `30_` → 默认主题被 lusion 抢走（#19 的 re-ss-01 实测如此）。补丁加一个 `99-zzz-luci-theme-design` 排在最后写回 design，
+三套主题都保留，仍可在「系统 / 语言和界面」里切换。注：`luci-app-design-config` 在 luci 的 `openwrt-25.12` 分支已不存在（上游
+`DEFAULT_PACKAGES.router` 还列着它，构建时被静默丢弃），所以 design 没有配置页，属正常。
+
+**3. `luci-app-wifihistory` 补中文。** 上游这个包**整包没有 `po` 目录**（luci `openwrt-25.12` 全树 14826 个文件里只有
+`Makefile` / `htdocs/.../status/wifihistory.js` / `init.d` / `usr/sbin` / acl / menu.json），所以不会生成
+`luci-i18n-wifihistory-zh-cn`，21 条界面串永远是英文（同批的 `luci-app-wifischedule` 有中文，对比很明显）。
+补丁往 `feeds/luci/applications/luci-app-wifihistory/po/zh_Hans/` 写一份 po，`luci.mk` 扫到后自动多出中文包，
+`plugins.conf` 里加了 `luci-i18n-wifihistory-zh-cn` 来选它。
+
+> 历史：`luci-theme-lusion` 曾自带 `root/usr/libexec/luci-arp`，与 `luci-mod-status` 同名文件撞车（12-30 三台 ZTE 各跑 3h40m 后失败），
+> 当时靠改名绕过。现版本（0.3.4）已不再带该文件，#19 装包正常，这段改名代码已移除。
+
 
 ## 校验与基线
 
@@ -169,6 +188,9 @@ Release 标签形如 `lede-zte-f7005mv3-20261227-12`，`cleanup` job 只保留�
 
 ## 变更记录
 
+- **2026-12-31（夜）**：`patches.extra.sh` 扩成三件事——保留 erofs-utils 切 git 源，新增「默认主题固定 design」
+  （`99-zzz-luci-theme-design`，压掉 lusion 的 `85_` 覆盖）与「wifihistory 中文 po」；`plugins.conf` 加 `luci-i18n-wifihistory-zh-cn`。
+  起因：re-ss-01 实机（#19 固件）反馈默认主题不是 design、wifihistory 只有英文。
 - **2026-12-31**：`lumen` → `lucky`（全机型）、`prism` → `nikki` 四件套（airoha / qualcommax / x86）；
 - **2026-12-31（同日回退）**：实测 `lucky` 常驻内存偏高 → 全机型改回 `luci-app-lumen`，镜像仓 `lede-fxfall-pkgs` 重建（只放 lumen）；`erofs-utils` 的 kernel.org 源 403 → `patches.extra.sh` 切成 GitHub git 源
   `feeds.extra.conf` 增 `nikki` feed；建立 9 台基线；工作流在缺基线时把清单写进运行摘要。
