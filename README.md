@@ -95,8 +95,8 @@ src-git nikki  https://github.com/nikkinikki-org/OpenWrt-nikki.git;main     # Mi
 
 这两行的 `packages.extra.conf` 条目保留但已注释（`# [2026-12-31 弃用，改用 nikki|lucky]`）。
 它们不在 coolsnowwolf/lede 主树和任何 feed 里，唯一来源是 `fxfall/ZWRT` 的 `package/fxfall/`（整仓约 420 MB），
-所以当时抠成了小镜像仓 `lamwoping/lede-fxfall-pkgs`（锁 `0202a35`，58 个文件、约 1 MB）。
-现在只作备用：要用就把注释去掉、在插件清单里写回包名。注意网页上传会丢可执行位，
+所以当时抠成了小镜像仓 `lamwoping/lede-fxfall-pkgs`（锁 `0202a35`，58 个文件、约 1 MB）——**该镜像仓已于 2026-12-31 删除**。
+现在只作备用：真要用就从 `fxfall/ZWRT@0202a35` 重新抠一份单包、在插件清单里写回包名（删掉的那份不用了）。注意网页上传会丢可执行位，
 工作流拷贝后会按 OpenWrt 约定 `chmod +x`（`init.d` / `uci-defaults` / `hotplug.d` / `libexec` / `lib/upgrade/*.sh` / `rpcd/ucode`）。
 
 ## `patches.extra.sh`：Lusion 主题的 luci-arp 冲突
