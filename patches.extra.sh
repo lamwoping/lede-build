@@ -3,6 +3,7 @@
 #   1) tools/erofs-utils 切 GitHub git 源（kernel.org 对该 snapshot 一律 403）
 #   2) 让 design 成为默认主题（lusion 的 85_ 首启脚本会覆盖 design 的 30_ 设置）
 #   3) 关掉内核 BTF，避免为 pahole 编译 tools/dwarves（其源码站已上反爬）
+#   4) 删掉 lusion 主题自带的 /usr/libexec/luci-arp（与 luci-mod-status 撞车）
 set -e
 
 ### 1) erofs-utils ------------------------------------------------------------
@@ -78,6 +79,25 @@ else
 		exit 1
 	fi
 	# 提示：如果上游以后在别处再次默认开启，这里会漏，编译阶段会再报 dwarves
+fi
+
+### 4) 去掉 lusion 自带的 /usr/libexec/luci-arp --------------------------------
+# luci-mod-status（feeds/luci）在 26.365 之后也装了同一路径，两包内容等价
+# （都是 cat /proc/net/arp），同时安装时 opkg 报：
+#   ERROR: luci-theme-lusion: trying to overwrite usr/libexec/luci-arp owned by luci-mod-status
+# → package/install Error 1 → world Error 2，镜像出不来（#26 就死在这，编译已跑完 1h39m）。
+# 这里删掉主题自带的那一份：路径照样存在，主题 ACL 里对它的 exec 授权也照样有效，
+# 仪表盘的「客户端」列表不受影响。
+D=package/luci-theme-lusion
+if [ ! -d "$D" ]; then
+	echo "[i] 无 $D，跳过 lusion luci-arp"
+else
+	rm -f "$D/root/usr/libexec/luci-arp"
+	if [ -e "$D/root/usr/libexec/luci-arp" ]; then
+		echo "::error::lusion 的 luci-arp 没删掉，package/install 会继续报 trying to overwrite"
+		exit 1
+	fi
+	echo "[i] 已删除 $D/root/usr/libexec/luci-arp（改由 luci-mod-status 提供）"
 fi
 
 exit 0
