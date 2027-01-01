@@ -45,19 +45,6 @@ uci -q get luci.themes.Design >/dev/null 2>&1 || uci -q set luci.themes.Design=/
 uci -q set luci.main.mediaurlbase=/luci-static/design
 uci -q commit luci
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
-# 自检：立刻重扫包元数据，确认 i18n 包真的被识别（不通过就在这里报错，省掉十几分钟）
-echo "[i] 预扫包元数据，确认 luci-i18n-wifihistory-zh-cn 是否被识别"
-make prepare-tmpinfo >/dev/null 2>&1 || true
-if grep -q "luci-i18n-wifihistory-zh-cn" tmp/.packageinfo 2>/dev/null; then
-	echo "[i] 确认：luci-i18n-wifihistory-zh-cn 已在包元数据中"
-elif [ -s tmp/.packageinfo ]; then
-	echo "::error::luci-i18n-wifihistory-zh-cn 未出现在包元数据里：po 注入没被 luci.mk 采纳，plugins.conf 里这行会让校验失败"
-	exit 1
-else
-	echo "::warning::预扫没产出 tmp/.packageinfo，跳过自检（不影响后续 make defconfig）"
-fi
-
-exit 0
 UCI
 chmod 755 "$UD/99-zzz-luci-theme-design"
 echo "[i] 已写入首启脚本 $UD/99-zzz-luci-theme-design（默认主题 design）"
