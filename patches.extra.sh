@@ -2,7 +2,6 @@
 # 「额外补丁」步骤执行：在「更新并安装 feeds」之后、「写 .config」之前跑。
 #   1) tools/erofs-utils 切 GitHub git 源（kernel.org 对该 snapshot 一律 403）
 #   2) 让 design 成为默认主题（lusion 的 85_ 首启脚本会覆盖 design 的 30_ 设置）
-#   3) 给 luci-app-wifihistory 补中文（上游整包没有 po 目录，界面只会是英文）
 set -e
 
 ### 1) erofs-utils ------------------------------------------------------------
@@ -48,114 +47,5 @@ rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
 UCI
 chmod 755 "$UD/99-zzz-luci-theme-design"
 echo "[i] 已写入首启脚本 $UD/99-zzz-luci-theme-design（默认主题 design）"
-### 3) luci-app-wifihistory 中文 ----------------------------------------------
-# 上游 luci-openwrt-25.12 的 luci-app-wifihistory 整包没有 po 目录 → 不会生成
-# luci-i18n-wifihistory-zh-cn，界面 21 条串全是英文。这里补一份 po；zh-cn 与
-# zh_Hans 两个目录名都放（luci.mk 里 LUCI_PO_DIR_ALIAS 两条路径都能命中）。
-# 关键：新增 po 目录不会让 scan.mk 重扫包元数据（它只比 Makefile 的时间戳），
-# 必须删掉 tmp/.packageinfo，否则 make defconfig 里根本没有
-# luci-i18n-wifihistory-zh-cn —— feeds.pl 的 refresh_config 里也是同一句 workaround。
-WH=feeds/luci/applications/luci-app-wifihistory
-INST=package/feeds/luci/luci-app-wifihistory
-PO_TMP="$(mktemp)"
-cat > "$PO_TMP" <<'PO'
-msgid ""
-msgstr ""
-"Language: zh_Hans\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-
-msgid "Cancel"
-msgstr "取消"
-
-msgid "Clear"
-msgstr "清空"
-
-msgid "Clear History"
-msgstr "清空记录"
-
-msgid "Clear Station History"
-msgstr "清空站点历史"
-
-msgid "Connected"
-msgstr "已连接"
-
-msgid "dBm"
-msgstr "dBm"
-
-msgid "Disconnected"
-msgstr "已断开"
-
-msgid "First seen"
-msgstr "首次发现"
-
-msgid "Host"
-msgstr "主机"
-
-msgid "Last seen"
-msgstr "最近发现"
-
-msgid "MAC address"
-msgstr "MAC 地址"
-
-msgid "Network"
-msgstr "网络"
-
-msgid "No"
-msgstr "否"
-
-msgid "No station history available"
-msgstr "暂无站点历史"
-
-msgid "Noise"
-msgstr "噪声"
-
-msgid "Signal"
-msgstr "信号"
-
-msgid "SNR"
-msgstr "信噪比"
-
-msgid "Station History"
-msgstr "站点历史"
-
-msgid "This page displays a history of all WiFi stations that have connected to this device, including currently connected and previously seen devices."
-msgstr "本页显示所有曾连接本设备的无线站点历史，包含当前在线与历史上出现过的设备。"
-
-msgid "This will permanently delete all recorded station history. Are you sure?"
-msgstr "将永久删除所有已记录的站点历史，确定继续？"
-
-msgid "Yes"
-msgstr "是"
-PO
-po_ok=0
-for d in "$WH" "$INST"; do
-	[ -d "$d" ] || continue
-	mkdir -p "$d/po/zh-cn" "$d/po/zh_Hans"
-	cp "$PO_TMP" "$d/po/zh-cn/wifihistory.po"
-	cp "$PO_TMP" "$d/po/zh_Hans/wifihistory.po"
-	echo "[i] 写入 $d/po/{zh-cn,zh_Hans}/wifihistory.po"
-	po_ok=1
-done
-rm -f "$PO_TMP"
-if [ "$po_ok" != 1 ]; then
-	echo "::error::找不到 luci-app-wifihistory（feeds/luci 或 package/feeds/luci），无法注入中文 po"
-	exit 1
-fi
-rm -f tmp/.packageinfo tmp/.packages tmp/.packagedeps
-echo "[i] 已删除包元数据缓存，make defconfig 会重扫并生成 luci-i18n-wifihistory-zh-cn"
-
-# 自检：立刻重扫包元数据，确认 i18n 包真的被识别（不通过就在这里报错，省掉十几分钟）
-echo "[i] 预扫包元数据，确认 luci-i18n-wifihistory-zh-cn 是否被识别"
-make prepare-tmpinfo >/dev/null 2>&1 || true
-if grep -q "luci-i18n-wifihistory-zh-cn" tmp/.packageinfo 2>/dev/null; then
-	echo "[i] 确认：luci-i18n-wifihistory-zh-cn 已在包元数据中"
-elif [ -s tmp/.packageinfo ]; then
-	echo "::error::luci-i18n-wifihistory-zh-cn 未出现在包元数据里：po 注入没被 luci.mk 采纳，plugins.conf 里这行会让校验失败"
-	exit 1
-else
-	echo "::warning::预扫没产出 tmp/.packageinfo，跳过自检（不影响后续 make defconfig）"
-fi
 
 exit 0
