@@ -29,6 +29,10 @@ on:
         description: "上游分支或标签，留空用 master"
         type: string
         default: ""
+      device_filter:
+        description: "只编指定机型（devices.conf 第二列，空格分隔；留空=该分类全部）"
+        type: string
+        default: ""
       check_only:
         description: "只校验配置（不编译、不出包）"
         type: boolean
@@ -71,8 +75,14 @@ jobs:
           rows=$(grep -vE '^[[:space:]]*(#|$)' devices.conf \
                  | awk -v en=" $enabled " '{ if (index(en, " " $1 " ")) print $0 }')
 
+          filter="${{ inputs.device_filter }}"
+          if [ -n "$filter" ]; then
+            rows=$(printf '%s\n' "$rows" | awk -v f=" $filter " 'index(f, " " $2 " ")')
+            echo "只编机型: $filter"
+          fi
+
           if [ -z "$rows" ]; then
-            echo "::error::没有勾选任何机型分类"
+            echo "::error::没有匹配的机型（分类没勾，或 device_filter 里的机型名写错）"
             exit 1
           fi
 
