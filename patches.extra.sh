@@ -45,19 +45,33 @@ uci -q get luci.themes.Design >/dev/null 2>&1 || uci -q set luci.themes.Design=/
 uci -q set luci.main.mediaurlbase=/luci-static/design
 uci -q commit luci
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
+# 自检：立刻重扫包元数据，确认 i18n 包真的被识别（不通过就在这里报错，省掉十几分钟）
+echo "[i] 预扫包元数据，确认 luci-i18n-wifihistory-zh-cn 是否被识别"
+make prepare-tmpinfo >/dev/null 2>&1 || true
+if grep -q "luci-i18n-wifihistory-zh-cn" tmp/.packageinfo 2>/dev/null; then
+	echo "[i] 确认：luci-i18n-wifihistory-zh-cn 已在包元数据中"
+elif [ -s tmp/.packageinfo ]; then
+	echo "::error::luci-i18n-wifihistory-zh-cn 未出现在包元数据里：po 注入没被 luci.mk 采纳，plugins.conf 里这行会让校验失败"
+	exit 1
+else
+	echo "::warning::预扫没产出 tmp/.packageinfo，跳过自检（不影响后续 make defconfig）"
+fi
+
 exit 0
 UCI
 chmod 755 "$UD/99-zzz-luci-theme-design"
 echo "[i] 已写入首启脚本 $UD/99-zzz-luci-theme-design（默认主题 design）"
-
 ### 3) luci-app-wifihistory 中文 ----------------------------------------------
 # 上游 luci-openwrt-25.12 的 luci-app-wifihistory 整包没有 po 目录 → 不会生成
-# luci-i18n-wifihistory-zh-cn，界面 21 条串全是英文。这里补一份 zh_Hans po，
-# luci.mk 扫到 po/ 就会多出 luci-i18n-wifihistory-zh-cn 包（plugins.conf 里已列）。
+# luci-i18n-wifihistory-zh-cn，界面 21 条串全是英文。这里补一份 po；zh-cn 与
+# zh_Hans 两个目录名都放（luci.mk 里 LUCI_PO_DIR_ALIAS 两条路径都能命中）。
+# 关键：新增 po 目录不会让 scan.mk 重扫包元数据（它只比 Makefile 的时间戳），
+# 必须删掉 tmp/.packageinfo，否则 make defconfig 里根本没有
+# luci-i18n-wifihistory-zh-cn —— feeds.pl 的 refresh_config 里也是同一句 workaround。
 WH=feeds/luci/applications/luci-app-wifihistory
-if [ -d "$WH" ]; then
-	mkdir -p "$WH/po/zh_Hans"
-	cat > "$WH/po/zh_Hans/wifihistory.po" <<'PO'
+INST=package/feeds/luci/luci-app-wifihistory
+PO_TMP="$(mktemp)"
+cat > "$PO_TMP" <<'PO'
 msgid ""
 msgstr ""
 "Language: zh_Hans\n"
@@ -128,13 +142,33 @@ msgstr "将永久删除所有已记录的站点历史，确定继续？"
 msgid "Yes"
 msgstr "是"
 PO
-	if [ ! -s "$WH/po/zh_Hans/wifihistory.po" ]; then
-		echo "::error::wifihistory 中文 po 未写入"
-		exit 1
-	fi
-	echo "[i] wifihistory 中文 po 已写入：$WH/po/zh_Hans/wifihistory.po"
+po_ok=0
+for d in "$WH" "$INST"; do
+	[ -d "$d" ] || continue
+	mkdir -p "$d/po/zh-cn" "$d/po/zh_Hans"
+	cp "$PO_TMP" "$d/po/zh-cn/wifihistory.po"
+	cp "$PO_TMP" "$d/po/zh_Hans/wifihistory.po"
+	echo "[i] 写入 $d/po/{zh-cn,zh_Hans}/wifihistory.po"
+	po_ok=1
+done
+rm -f "$PO_TMP"
+if [ "$po_ok" != 1 ]; then
+	echo "::error::找不到 luci-app-wifihistory（feeds/luci 或 package/feeds/luci），无法注入中文 po"
+	exit 1
+fi
+rm -f tmp/.packageinfo tmp/.packages tmp/.packagedeps
+echo "[i] 已删除包元数据缓存，make defconfig 会重扫并生成 luci-i18n-wifihistory-zh-cn"
+
+# 自检：立刻重扫包元数据，确认 i18n 包真的被识别（不通过就在这里报错，省掉十几分钟）
+echo "[i] 预扫包元数据，确认 luci-i18n-wifihistory-zh-cn 是否被识别"
+make prepare-tmpinfo >/dev/null 2>&1 || true
+if grep -q "luci-i18n-wifihistory-zh-cn" tmp/.packageinfo 2>/dev/null; then
+	echo "[i] 确认：luci-i18n-wifihistory-zh-cn 已在包元数据中"
+elif [ -s tmp/.packageinfo ]; then
+	echo "::error::luci-i18n-wifihistory-zh-cn 未出现在包元数据里：po 注入没被 luci.mk 采纳，plugins.conf 里这行会让校验失败"
+	exit 1
 else
-	echo "[i] 无 $WH，跳过 wifihistory 中文补丁"
+	echo "::warning::预扫没产出 tmp/.packageinfo，跳过自检（不影响后续 make defconfig）"
 fi
 
 exit 0
