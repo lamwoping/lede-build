@@ -2,6 +2,7 @@
 # 「额外补丁」步骤执行：在「更新并安装 feeds」之后、「写 .config」之前跑。
 #   1) tools/erofs-utils 切 GitHub git 源（kernel.org 对该 snapshot 一律 403）
 #   2) 让 design 成为默认主题（lusion 的 85_ 首启脚本会覆盖 design 的 30_ 设置）
+#   3) 关掉内核 BTF，避免为 pahole 编译 tools/dwarves（其源码站已上反爬）
 set -e
 
 ### 1) erofs-utils ------------------------------------------------------------
@@ -47,5 +48,36 @@ rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
 UCI
 chmod 755 "$UD/99-zzz-luci-theme-design"
 echo "[i] 已写入首启脚本 $UD/99-zzz-luci-theme-design（默认主题 design）"
+
+### 3) 关掉内核 BTF，摘掉 tools/dwarves(pahole) --------------------------------
+# 为什么：tools/dwarves 的源码站在 fedorapeople.org，该站已上 Anubis 反爬，
+# curl 拿到的是 "Making sure you're not a bot!" 的 HTML 而不是 dwarves-1.27.tar.bz2
+# → 哈希必然不符 → tools/dwarves 编译失败 → world 直接 Error 1（#24/#25 就死在这）。
+# 谁拉进来的：config/Config-kernel.in 的 KERNEL_DEBUG_INFO_BTF 默认 y 时
+# select DWARVES，pahole 只用于把内核 DWARF 转成 BTF。把它默认值改成 n，
+# 这条依赖链就整条消失（路由器上没有消费 BTF 的东西，代价只是 bpftrace/bcc
+# 这类 BPF CO-RE 工具失去内核类型信息）。
+K=config/Config-kernel.in
+if [ ! -f "$K" ]; then
+	echo "[i] 无 $K，跳过 BTF"
+elif ! grep -q '^config KERNEL_DEBUG_INFO_BTF$' "$K"; then
+	echo "[i] $K 里没有 KERNEL_DEBUG_INFO_BTF，跳过"
+else
+	awk '
+		/^config /                     { inblk = ($0 == "config KERNEL_DEBUG_INFO_BTF") }
+		inblk && /^[ \t]*default y if !SMALL_FLASH[ \t]*$/ { print "\tdefault n"; next }
+		{ print }
+	' "$K" > "$K.new" && mv "$K.new" "$K"
+
+	# 自检：BTF 块里必须是 default n，且不再默认 y
+	blk=$(awk '/^config KERNEL_DEBUG_INFO_BTF$/{f=1} f&&/^config /&&!/KERNEL_DEBUG_INFO_BTF$/{f=0} f' "$K")
+	if printf '%s\n' "$blk" | grep -q 'default n' && ! printf '%s\n' "$blk" | grep -qE '^[ \t]*default y'; then
+		echo "[i] 已把 KERNEL_DEBUG_INFO_BTF 默认值改为 n（不再 select DWARVES）"
+	else
+		echo "::error::BTF 补丁没生效，dwarves 仍会被拉进来编译并必然失败"
+		exit 1
+	fi
+	# 提示：如果上游以后在别处再次默认开启，这里会漏，编译阶段会再报 dwarves
+fi
 
 exit 0
